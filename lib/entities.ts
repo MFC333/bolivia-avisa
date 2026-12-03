@@ -1,5 +1,5 @@
 /**
- * Entidades a las que se reenvían las quejas. Claude elige una por aviso
+ * Entidades a las que se reenvían las quejas. OpenAI Decisions sugiere una por aviso
  * (lib/classify.ts). Aquí no hay correos: viven solo en envios/contactos.csv,
  * que no se sube a GitHub; el script envios/enviar.mjs une ambos por «id».
  *

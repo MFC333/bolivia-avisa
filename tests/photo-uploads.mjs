@@ -37,11 +37,167 @@ setUser({userId:'moderator-id',email:'moderator@example.test'});r=await GET(new 
 {const {clientNetwork}=await import(pathToFileURL(path.join(runtime,'proxy.mjs')));const secret='s'.repeat(40);const req=h=>new Request('https://example.test/',{headers:h});assert.equal(await clientNetwork(req({'cf-connecting-ip':'1.1.1.1','x-avisa-client-ip':'9.9.9.9','x-avisa-proxy-secret':secret}),secret),'9.9.9.9');assert.equal(await clientNetwork(req({'cf-connecting-ip':'1.1.1.1','x-avisa-client-ip':'9.9.9.9','x-avisa-proxy-secret':'wrong'}),secret),'1.1.1.1');assert.equal(await clientNetwork(req({'cf-connecting-ip':'1.1.1.1','x-avisa-client-ip':'9.9.9.9','x-avisa-proxy-secret':secret}),undefined),'1.1.1.1');assert.equal(await clientNetwork(req({'cf-connecting-ip':'1.1.1.1','x-avisa-client-ip':'9.9.9.9','x-avisa-proxy-secret':'short'}),'short'),'1.1.1.1');checks+=4;}
 {for(const author of ['','   ',undefined]){r=await send({action:'create',title:'Sin nombre',location:'La Paz',category:'Otros',author});assert.equal(r.status,200);const rid=(await r.json()).id;assert.equal(sqlite.prepare('SELECT author FROM reports WHERE id=?').get(rid).author,'anónimo');}r=await send({action:'create',title:'Nombre largo',location:'La Paz',category:'Otros',author:'x'.repeat(51)});assert.equal(r.status,400);checks+=7;}
 {r=await send({action:'create',title:'Sin categoría',location:'La Paz',category:undefined});assert.equal(r.status,200);const rid=(await r.json()).id;assert.equal(sqlite.prepare('SELECT category FROM reports WHERE id=?').get(rid).category,'Otros');r=await send({action:'create',title:'Mochila',location:'La Paz',category:undefined,hint:'He perdido algo'});assert.equal(sqlite.prepare('SELECT category FROM reports WHERE id=?').get((await r.json()).id).category,'Objetos perdidos');r=await send({action:'create',title:'Llaves',location:'La Paz',category:undefined,hint:'He encontrado algo'});assert.equal(sqlite.prepare('SELECT category FROM reports WHERE id=?').get((await r.json()).id).category,'Objetos encontrados');checks+=4;}
-{const {classifyReport}=await import(pathToFileURL(path.join(runtime,'classify.mjs')));const realFetch=globalThis.fetch;let sent;const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});const ok=text=>reply(200,{id:'msg_test',type:'message',role:'assistant',model:'claude-haiku-5-5',content:[{type:'text',text}],stop_reason:'end_turn',stop_sequence:null,usage:{input_tokens:10,output_tokens:5}});const report={title:'Se me cayó la billetera',location:'Plaza Murillo',body:'Billetera negra',hint:'He perdido algo'};const quiet=console.error;console.error=()=>{};
-try{globalThis.fetch=async(url,init)=>{sent={url:String(url),body:JSON.parse(init.body)};return ok('{"category":"Objetos perdidos","location":"Plaza Murillo","entity":"ENDE"}')};assert.deepEqual(await classifyReport(report,'sk-test'),{category:'Objetos perdidos',location:'Plaza Murillo',entity:'POLICIA'});assert.ok(sent.body.system.includes('POLICIA'));assert.ok(sent.url.endsWith('/v1/messages'));assert.equal(sent.body.model,'claude-haiku-5-5');assert.ok(sent.body.messages[0].content.includes('Plaza Murillo'));assert.ok(sent.body.messages[0].content.includes('He perdido algo'));assert.ok(!JSON.stringify(sent.body).includes('Vecino'));
-globalThis.fetch=async()=>ok('{"category":"Inventada","location":"","entity":"NINGUNA"}');assert.equal(await classifyReport(report,'sk-test'),null);globalThis.fetch=async()=>ok('{"category":"Otros","location":"","entity":"INVENTADA"}');assert.equal(await classifyReport(report,'sk-test'),null);
-globalThis.fetch=async()=>reply(500,{type:'error',error:{type:'api_error',message:'boom'}});assert.equal(await classifyReport(report,'sk-test'),null);
-globalThis.fetch=async()=>{throw Error('should not call')};assert.equal(await classifyReport(report,undefined),null);globalThis.fetch=async(url,init)=>{sent={body:JSON.parse(init.body)};return ok('{"category":"Calles y espacios","location":"Av. 6 de Agosto","entity":"NINGUNA"}')};assert.deepEqual(await classifyReport({title:'Bache',location:'',body:'Hay un bache en la Av. 6 de Agosto'},'sk-test'),{category:'Calles y espacios',location:'Av. 6 de Agosto',entity:null});assert.ok(sent.body.messages[0].content.includes('(no indicado)'));checks+=13;}finally{globalThis.fetch=realFetch;console.error=quiet}}
+{
+  // Decisions is mocked at the network boundary: no test makes a paid request.
+  const {classifyReport}=await import(pathToFileURL(path.join(runtime,'classify.mjs')));
+  const realFetch=globalThis.fetch, quiet=console.error;
+  const apiKey='test-openai-key-not-a-real-secret';
+  const privateMarker='private-author-do-not-send';
+  const report={title:'No hay agua',location:'La Paz',body:'El agua no llega desde ayer.',author:privateMarker,ownerToken:privateMarker,photo:privateMarker};
+  let sent, calls=0;
+  const logs=[];
+  const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
+  const answers=(category='Servicios',entity='AAPS',categoryConfidence=.95,entityConfidence=.95)=>({answers:[
+    {type:'choice',name:'category',choice:category,confidence:categoryConfidence},
+    {type:'choice',name:'entity',choice:entity,confidence:entityConfidence},
+  ]});
+  const mock=(body=answers(),status=200)=>{
+    calls=0;
+    globalThis.fetch=async(url,init)=>{
+      calls++;
+      sent={url:String(url),method:init.method,headers:new Headers(init.headers),body:JSON.parse(init.body),signal:init.signal};
+      return reply(status,body);
+    };
+  };
+  console.error=(...args)=>logs.push(args);
+  try{
+    mock();
+    assert.deepEqual(await classifyReport(report,apiKey),{category:'Servicios',location:'La Paz',entity:'AAPS'});
+    assert.equal(calls,1);
+    assert.equal(sent.url,'https://api.openai.com/v1/decisions');
+    assert.equal(sent.method,'POST');
+    assert.equal(sent.headers.get('authorization'),'Bearer '+apiKey);
+    assert.equal(sent.headers.get('content-type'),'application/json');
+    assert.equal(sent.body.model,'gpt-6-luna');
+    assert.ok(sent.signal instanceof AbortSignal);
+    assert.deepEqual(sent.body.prompt_cache_options,{mode:'explicit'});
+    assert.ok(!JSON.stringify(sent.body).includes('prompt_cache_breakpoint'));
+    const categoryQuestion=sent.body.questions.find(q=>q.name==='category');
+    const entityQuestion=sent.body.questions.find(q=>q.name==='entity');
+    assert.equal(categoryQuestion.type,'choice');
+    assert.equal(entityQuestion.type,'choice');
+    assert.ok(categoryQuestion.choices.some(c=>c.value==='Objetos perdidos'));
+    assert.ok(entityQuestion.choices.some(c=>c.value==='AAPS'));
+    assert.ok(entityQuestion.choices.some(c=>c.value==='NINGUNA'));
+    assert.ok(JSON.stringify(sent.body).includes('La Paz'));
+    assert.ok(!JSON.stringify(sent.body).includes(privateMarker));
+    assert.ok(!JSON.stringify(sent.body).includes(apiKey));
+    checks+=18;
+
+    const reordered=answers();
+    reordered.answers.reverse();
+    mock(reordered);
+    assert.deepEqual(await classifyReport(report,apiKey),{category:'Servicios',location:'La Paz',entity:'AAPS'});
+    checks++;
+
+    mock(answers('Objetos perdidos','ENDE'));
+    assert.deepEqual(await classifyReport({title:'Billetera perdida',location:'Plaza Murillo',body:'Billetera negra',hint:'He perdido algo'},apiKey),{category:'Objetos perdidos',location:'Plaza Murillo',entity:'POLICIA'});
+    mock(answers('Calles y espacios','NINGUNA'));
+    assert.deepEqual(await classifyReport({title:'Bache',location:'',body:'Hay un bache en la Av. 6 de Agosto'},apiKey),{category:'Calles y espacios',location:'',entity:null});
+    mock(answers('Transporte','AAPS'));
+    assert.deepEqual(await classifyReport({...report,category:'Servicios'},apiKey),{category:'Servicios',location:'La Paz',entity:null});
+    checks+=3;
+
+    // A regional recipient requires a matching explicit location, not merely a
+    // mention in the untrusted description. Accents and case are normalized.
+    for(const [location,body,entity] of [
+      ['', 'Problema con la CNS de Santa Cruz', null],
+      ['La Paz', 'Problema con la CNS de Santa Cruz', null],
+      ['Santa Crúz', 'Problema con la CNS', 'CNS-SC'],
+    ]){
+      mock(answers('Servicios','CNS-SC'));
+      assert.deepEqual(await classifyReport({title:'Problema de atención',location,body},apiKey),{category:'Servicios',location,entity});
+      checks++;
+    }
+    mock(answers('Transporte','MT'));
+    assert.deepEqual(await classifyReport({title:'Teleférico detenido',location:'El Alto',body:'La cabina no funciona.'},apiKey),{category:'Transporte',location:'El Alto',entity:'MT'});
+    checks++;
+
+    for(const body of [
+      answers('Inventada','AAPS'),
+      answers('Servicios','INVENTADA'),
+      {answers:[]},
+      {answers:[{type:'refusal',name:'category'},answers().answers[1]]},
+      {answers:[answers().answers[0],{type:'refusal',name:'entity'}]},
+      {answers:[answers().answers[0],answers().answers[0],answers().answers[1]]},
+    ]){
+      mock(body);
+      assert.equal(await classifyReport(report,apiKey),null);
+      checks++;
+    }
+    mock(answers('Servicios','AAPS',.4,.95));
+    assert.equal(await classifyReport(report,apiKey),null);
+    mock(answers('Servicios','AAPS',.95,.4));
+    assert.deepEqual(await classifyReport(report,apiKey),{category:'Servicios',location:'La Paz',entity:null});
+    checks+=2;
+
+    for(const status of [401,429,500]){
+      mock({error:{message:apiKey+' '+privateMarker}},status);
+      assert.equal(await classifyReport(report,apiKey),null);
+      assert.equal(calls,1); // No retries while the author is waiting.
+      checks+=2;
+    }
+    globalThis.fetch=async()=>new Response('{not json',{status:200});
+    assert.equal(await classifyReport(report,apiKey),null);
+    globalThis.fetch=async()=>{throw new DOMException('Aborted','AbortError')};
+    assert.equal(await classifyReport(report,apiKey),null);
+    globalThis.fetch=async()=>{throw Error(apiKey+' '+privateMarker)};
+    assert.equal(await classifyReport(report,apiKey),null);
+    assert.ok(!JSON.stringify(logs).includes(apiKey));
+    assert.ok(!JSON.stringify(logs).includes(privateMarker));
+    calls=0;
+    globalThis.fetch=async()=>{calls++;throw Error('must not fetch without a key')};
+    assert.equal(await classifyReport(report,undefined),null);
+    assert.equal(await classifyReport(report,''),null);
+    assert.equal(await classifyReport(report,'   \n'),null);
+    assert.equal(calls,0);
+    checks+=9;
+
+    // An enabled classifier must still suggest an entity when category and place
+    // were entered manually; the old short circuit prevented that request.
+    const previousKey=env.OPENAI_API_KEY, previousFlag=env.AI_CLASSIFICATION_ENABLED, previousLegacyKey=env.ANTHROPIC_API_KEY;
+    try{
+      env.OPENAI_API_KEY=apiKey;
+      env.AI_CLASSIFICATION_ENABLED='false';
+      calls=0;
+      globalThis.fetch=async()=>{calls++;throw Error('classification is disabled')};
+      r=await send({action:'create',title:'Agua sin IA',location:'La Paz',category:'Servicios'});
+      assert.equal(r.status,200);
+      const disabledId=(await r.json()).id;
+      assert.equal(calls,0);
+      assert.equal(sqlite.prepare('SELECT entity FROM reports WHERE id=?').get(disabledId).entity,null);
+      checks+=3;
+      env.AI_CLASSIFICATION_ENABLED='true';
+      delete env.OPENAI_API_KEY;
+      env.ANTHROPIC_API_KEY='test-legacy-key-never-used';
+      calls=0;
+      globalThis.fetch=async()=>{calls++;throw Error('the legacy Claude key must be inert')};
+      r=await send({action:'create',title:'Agua con clave antigua',location:'La Paz',category:'Servicios'});
+      assert.equal(r.status,200);
+      const legacyKeyId=(await r.json()).id;
+      assert.equal(calls,0);
+      assert.equal(sqlite.prepare('SELECT entity FROM reports WHERE id=?').get(legacyKeyId).entity,null);
+      checks+=3;
+      env.OPENAI_API_KEY=apiKey;
+      mock();
+      r=await send({action:'create',title:'Agua con Decisions',location:'La Paz',category:'Servicios'});
+      assert.equal(r.status,200);
+      const classifiedId=(await r.json()).id;
+      assert.equal(calls,1);
+      const classified=sqlite.prepare('SELECT category,location,entity,forward_status FROM reports WHERE id=?').get(classifiedId);
+      assert.deepEqual({...classified},{category:'Servicios',location:'La Paz',entity:'AAPS',forward_status:'pendiente'});
+      assert.ok(!JSON.stringify(sent.body).includes('Vecino'));
+      checks+=4;
+    }finally{
+      if(previousKey===undefined)delete env.OPENAI_API_KEY;else env.OPENAI_API_KEY=previousKey;
+      if(previousFlag===undefined)delete env.AI_CLASSIFICATION_ENABLED;else env.AI_CLASSIFICATION_ENABLED=previousFlag;
+      if(previousLegacyKey===undefined)delete env.ANTHROPIC_API_KEY;else env.ANTHROPIC_API_KEY=previousLegacyKey;
+    }
+  }finally{
+    globalThis.fetch=realFetch;
+    console.error=quiet;
+  }
+}
 {const row=async v=>{r=await send({action:'create',location:'La Paz',category:'Otros',...v});const j=await r.json();return [r.status,j.id?sqlite.prepare('SELECT title,body FROM reports WHERE id=?').get(j.id):j]};
 let [st,rw]=await row({title:'Solo resumen',body:''});assert.equal(st,200);assert.equal(rw.title,'Solo resumen');assert.equal(rw.body,'');
 [st,rw]=await row({title:'',body:'Solo descripción corta'});assert.equal(st,200);assert.equal(rw.title,'Solo descripción corta');
@@ -64,4 +220,4 @@ const pub=(await (await GET(new Request('https://example.test/api/reports'))).js
 const other=pending.find(x=>x.id!==lostId);sqlite.prepare('UPDATE reports SET hidden=1 WHERE id=?').run(other.id);assert.ok(!(await (await list()).json()).reports.some(x=>x.id===other.id));
 sqlite.prepare("UPDATE reports SET forward_attempts=5,forward_status='fallido',hidden=0 WHERE id=?").run(other.id);assert.ok(!(await (await list()).json()).reports.some(x=>x.id===other.id));
 checks+=22;}
-console.log('PASS: '+checks+' checks for photos, lost/found posts, size/type validation, cleanup, visibility, owner cookie, proof of work, single-use challenges, proxy IP, anonymous authors, AI classification and entity routing, forwarding API, optional summary/description/place, moderation and spam limits.');
+console.log('PASS: '+checks+' checks for photos, lost/found posts, size/type validation, cleanup, visibility, owner cookie, proof of work, single-use challenges, proxy IP, anonymous authors, OpenAI Decisions classification and entity routing, forwarding API, optional summary/description/place, moderation and spam limits.');

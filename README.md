@@ -1,3 +1,21 @@
+# Bolivia Avisa
+
+Foro comunitario para publicar avisos, adjuntar fotos y seguir las novedades de cada problema.
+
+## Clasificación con OpenAI Decisions
+
+El servidor puede consultar OpenAI Decisions para proponer la categoría y la entidad correspondiente a un aviso. La integración usa `gpt-6-luna` mediante HTTP y está **desactivada por defecto**. Publicar sigue funcionando sin una clave o si la API falla.
+
+- Configuración del servidor: `AI_CLASSIFICATION_ENABLED` y `OPENAI_API_KEY`.
+- Configuración local de ejemplo: [`.dev.vars.example`](.dev.vars.example), sin credenciales.
+- Instrucciones, límites y comportamiento: [OpenAI Decisions](docs/openai-decisions.md).
+- Comprobaciones sin consumo de API: `node tests/photo-uploads.mjs`.
+- Compilación: `npm run build`.
+
+Activar la clasificación no activa el envío de correos a entidades. Las claves reales se configuran como secretos del servidor y no se suben a GitHub.
+
+---
+
 # vinext-starter
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.

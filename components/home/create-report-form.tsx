@@ -15,7 +15,7 @@ export default function CreateReportForm({
   busy,
   onSubmit,
 }: {
-  /** Solo cambia los textos de ayuda; la categoría la decide Claude al publicar. */
+  /** Cambia los textos y preselecciona la categoría de los objetos. */
   kind: PublicationKind;
   photo: string;
   onPhotoChange: (photo: string) => void;
@@ -46,7 +46,7 @@ export default function CreateReportForm({
       <div className="eyebrow">TU COMUNIDAD TE ESCUCHA</div>
       <h2>{isNotice ? "Publicar un aviso" : kind}</h2>
       <p>
-        Comparte hechos y evita datos personales. Puedes indicar la categoría; la clasificación automática estará disponible cuando se active. Este navegador recordará
+        Comparte hechos y evita datos personales. La categoría es opcional: puedes elegirla o dejarla sin especificar. Este navegador recordará
         que el aviso es tuyo (con una cookie) para que puedas actualizarlo o retirarlo.
       </p>
       <form onSubmit={requireOne}>
@@ -81,7 +81,7 @@ export default function CreateReportForm({
             placeholder="Ciudad, barrio o parada."
           />
         </label>
-        <label>Categoría<select name="category" defaultValue={kind === "He perdido algo" ? "Objetos perdidos" : kind === "He encontrado algo" ? "Objetos encontrados" : "Otros"}><option>Otros</option><option>Transporte</option><option>Servicios</option><option>Calles y espacios</option><option>Objetos perdidos</option><option>Objetos encontrados</option></select></label>
+        <label>Categoría (opcional)<select name="category" defaultValue={kind === "He perdido algo" ? "Objetos perdidos" : kind === "He encontrado algo" ? "Objetos encontrados" : ""}><option value="">Sin especificar</option><option>Otros</option><option>Transporte</option><option>Servicios</option><option>Calles y espacios</option><option>Objetos perdidos</option><option>Objetos encontrados</option></select></label>
         <ReportPhotoPicker value={photo} onChange={onPhotoChange} onBusy={onPhotoBusy} />
         <ConsentNote />
         <button disabled={disabled}>{busy ? "Publicando…" : "Publicar aviso"}</button>

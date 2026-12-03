@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reenvía por correo los avisos pendientes a la entidad que eligió Claude.
+ * Reenvía por correo los avisos pendientes a la entidad sugerida para cada aviso.
  *
  *   node envios/enviar.mjs                    simulación: muestra los correos, no envía nada
  *   node envios/enviar.mjs --prueba tu@correo  envía todos a tu correo, sin marcarlos como enviados

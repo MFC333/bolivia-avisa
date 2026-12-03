@@ -53,11 +53,11 @@ if(action==="create"){if(typeof x.title==="string"&&x.title.trim().length>120)re
 if(typeof x.location==="string"&&x.location.trim().length>100)return json({error:"El lugar puede tener como máximo 100 caracteres."},400);
 const title=str(x.title,120)||summarize(body),givenLocation=str(x.location,100);
 if(!title)return json({error:"Escribe un resumen o una descripción."},400);
-// La categoría la decide Claude Haiku (lib/classify.ts); solo se acepta una enviada si es válida.
+// La categoría manual es prioritaria; si no se indica, Decisions puede sugerirla.
 const given=str(x.category,30),hint=["He perdido algo","He encontrado algo"].includes(str(x.hint,30))?str(x.hint,30):undefined;
-// Claude Haiku elige la categoría y, si no se indicó, saca el lugar del texto (lib/classify.ts).
-const ai=categories.includes(given)&&givenLocation?null:await classifyReport({title,location:givenLocation,body,hint},(env as {AI_CLASSIFICATION_ENABLED?:string}).AI_CLASSIFICATION_ENABLED === "true" ? (env as {ANTHROPIC_API_KEY?:string}).ANTHROPIC_API_KEY : undefined);
-const category=(categories.includes(given)?given:ai?.category??fallbackCategory(hint)) as Category,location=givenLocation||ai?.location||"";
+// También se consulta con categoría y lugar manuales para sugerir la entidad.
+const ai=await classifyReport({title,location:givenLocation,body,hint,category:categories.includes(given)?given as Category:undefined},(env as {AI_CLASSIFICATION_ENABLED?:string}).AI_CLASSIFICATION_ENABLED === "true" ? (env as {OPENAI_API_KEY?:string}).OPENAI_API_KEY : undefined);
+const category=(categories.includes(given)?given:ai?.category??fallbackCategory(hint)) as Category,location=givenLocation;
 // Entidad a la que se reenvía por correo (envios/enviar.mjs). Sin entidad, el aviso solo se publica.
 const entity=routeEntity(category,ai?.entity),forwardStatus=entity?"pendiente":"sin_entidad";let photo:Uint8Array|null;try{photo=decodePhoto(x.photo)}catch{return json({error:"La foto no es válida. Elige una imagen JPEG, PNG o WebP desde el formulario."},400)}if(photo&&!env.BUCKET)return json({error:"No se pueden guardar fotos en este momento. Inténtalo de nuevo más tarde."},503);const reportId=crypto.randomUUID(),imageKey=photo?'lost-found/'+reportId+'.jpg':null;if(photo&&imageKey)await env.BUCKET!.put(imageKey,photo,{httpMetadata:{contentType:'image/jpeg'}});try{await db.insert(reports).values({id:reportId,title,body,location,author,category,imageKey,status:"Pendiente",ownerId:ownerId!,created:now,entity,forwardStatus})}catch(error){if(imageKey)await env.BUCKET!.delete(imageKey).catch(()=>{});throw error}return remember(json({ok:true,id:reportId}));}
 else{const report=await db.select().from(reports).where(and(eq(reports.id,id),eq(reports.hidden,0))).get();if(!report)return json({error:"Este aviso no está disponible."},404);

@@ -1,0 +1,8 @@
+# Ejemplo para desarrollo local con Cloudflare. Copiar como .dev.vars.
+# No añadir una clave real a este archivo ni subir .dev.vars a GitHub.
+
+# Solo el valor exacto true habilita las llamadas a OpenAI.
+AI_CLASSIFICATION_ENABLED=false
+
+# Clave propia de OpenAI, configurada únicamente en el servidor.
+OPENAI_API_KEY=
