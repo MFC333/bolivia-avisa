@@ -2,7 +2,8 @@ import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,path
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');const runtime=path.join(root,'work/photo-tests');fs.mkdirSync(runtime,{recursive:true});
 const compile=(file,output,replace=s=>s)=>fs.writeFileSync(path.join(runtime,output),ts.transpileModule(replace(fs.readFileSync(path.join(root,file),'utf8')),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText);
 compile('db/schema.ts','schema.mjs');compile('lib/public-guard.ts','guard.mjs');compile('lib/report-photo.ts','photo.mjs');compile('lib/owner-cookie.ts','owner-cookie.mjs');compile('lib/pow.ts','pow.mjs');compile('lib/proxy.ts','proxy.mjs');compile('lib/entities.ts','entities.mjs');compile('lib/classify.ts','classify.mjs',s=>s.replace('"./entities"','"./entities.mjs"'));
-const aliases=s=>s.replace('"@/db"','"./support.mjs"').replace('"@/db/schema"','"./schema.mjs"').replace('"cloudflare:workers"','"./support.mjs"').replace('"@/app/chatgpt-auth"','"./support.mjs"').replace('"@/lib/public-guard"','"./guard.mjs"').replace('"@/lib/report-photo"','"./photo.mjs"').replace('"@/lib/owner-cookie"','"./owner-cookie.mjs"').replace('"@/lib/pow"','"./pow.mjs"').replace('"@/lib/proxy"','"./proxy.mjs"').replace('"@/lib/classify"','"./classify.mjs"').replace('"@/lib/entities"','"./entities.mjs"');
+compile('lib/forward-screen.ts','forward-screen.mjs');compile('lib/deliver-report.ts','deliver-report.mjs',s=>s.replace('"./entities"','"./entities.mjs"').replace('"./forward-screen"','"./forward-screen.mjs"'));
+const aliases=s=>s.replace('"@/lib/deliver-report"','"./deliver-report.mjs"').replace('"@/db"','"./support.mjs"').replace('"@/db/schema"','"./schema.mjs"').replace('"cloudflare:workers"','"./support.mjs"').replace('"@/app/chatgpt-auth"','"./support.mjs"').replace('"@/lib/public-guard"','"./guard.mjs"').replace('"@/lib/report-photo"','"./photo.mjs"').replace('"@/lib/owner-cookie"','"./owner-cookie.mjs"').replace('"@/lib/pow"','"./pow.mjs"').replace('"@/lib/proxy"','"./proxy.mjs"').replace('"@/lib/classify"','"./classify.mjs"').replace('"@/lib/entities"','"./entities.mjs"');
 compile('app/api/reports/route.ts','reports.mjs',aliases);compile('app/api/photos/[id]/route.ts','serve-photo.mjs',aliases);compile('app/api/forwarding/route.ts','forwarding.mjs',aliases);
 fs.writeFileSync(path.join(runtime,'support.mjs'),`import {DatabaseSync} from 'node:sqlite';import {drizzle} from 'drizzle-orm/d1';import fs from 'node:fs';
 export const sqlite=new DatabaseSync(':memory:');for(const f of fs.readdirSync(new URL('../../drizzle/',import.meta.url)).filter(x=>x.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync(new URL('../../drizzle/'+f,import.meta.url),'utf8'));
@@ -185,7 +186,7 @@ setUser({userId:'moderator-id',email:'moderator@example.test'});r=await GET(new 
       const classifiedId=(await r.json()).id;
       assert.equal(calls,1);
       const classified=sqlite.prepare('SELECT category,location,entity,forward_status FROM reports WHERE id=?').get(classifiedId);
-      assert.deepEqual({...classified},{category:'Servicios',location:'La Paz',entity:'AAPS',forward_status:'pendiente'});
+      assert.deepEqual({...classified},{category:'Servicios',location:'La Paz',entity:'AAPS',forward_status:'sin_solicitar'});
       assert.ok(!JSON.stringify(sent.body).includes('Vecino'));
       checks+=4;
     }finally{
@@ -207,17 +208,88 @@ let [st,rw]=await row({title:'Solo resumen',body:''});assert.equal(st,200);asser
 r=await send({action:'comment',id:sqlite.prepare('SELECT id FROM reports LIMIT 1').get().id,body:''});assert.equal(r.status,400);checks+=12;}
 {r=await send({action:'create',title:'Sin lugar',location:'',category:'Otros'});assert.equal(r.status,200);assert.equal(sqlite.prepare('SELECT location FROM reports WHERE id=?').get((await r.json()).id).location,'');r=await send({action:'create',title:'Lugar largo',location:'x'.repeat(101),category:'Otros'});assert.equal(r.status,400);checks+=3;}
 
-{// Reenvío a entidades: API privada para envios/enviar.mjs.
-const {GET:fwdGET,POST:fwdPOST}=await import(pathToFileURL(path.join(runtime,'forwarding.mjs')));const secret='f'.repeat(40);const auth={authorization:'Bearer '+secret};
-const list=async(headers=auth,q='?minAgeMinutes=0')=>fwdGET(new Request('https://example.test/api/forwarding'+q,{headers}));const report=(rid,ok,error)=>fwdPOST(new Request('https://example.test/api/forwarding',{method:'POST',headers:{...auth,'content-type':'application/json'},body:JSON.stringify({id:rid,ok,error})}));
-assert.equal((await list()).status,401);env.FORWARD_SECRET=secret;assert.equal((await list()).status,401);env.FORWARDING_ENABLED="true";assert.equal((await list({authorization:'Bearer '+'x'.repeat(40)})).status,401);assert.equal((await list({})).status,401);
-const lostId=sqlite.prepare("SELECT id FROM reports WHERE title='Mochila encontrada'").get().id;const row=sqlite.prepare('SELECT entity,forward_status FROM reports WHERE id=?').get(lostId);assert.equal(row.entity,'POLICIA');assert.equal(row.forward_status,'pendiente');
-let fr=await list();assert.equal(fr.status,200);let pending=(await fr.json()).reports;const item=pending.find(x=>x.id===lostId);assert.ok(item);assert.equal(item.entity,'POLICIA');assert.equal(item.reportUrl,'https://example.test/?aviso='+lostId);assert.equal(item.photoUrl,'https://example.test/api/photos/'+lostId);assert.ok(!pending.some(x=>x.title==='Antiguo'));
-assert.equal((await (await list(auth,'')).json()).reports.length,0);
-assert.equal((await report(lostId,false,'SMTP caído')).status,200);let after=sqlite.prepare('SELECT forward_status,forward_attempts,forward_error FROM reports WHERE id=?').get(lostId);assert.deepEqual({...after},{forward_status:'fallido',forward_attempts:1,forward_error:'SMTP caído'});assert.ok((await (await list()).json()).reports.some(x=>x.id===lostId));
-assert.equal((await report(lostId,true)).status,200);after=sqlite.prepare('SELECT forward_status,forwarded_at FROM reports WHERE id=?').get(lostId);assert.equal(after.forward_status,'enviado');assert.ok(after.forwarded_at);assert.ok(!(await (await list()).json()).reports.some(x=>x.id===lostId));assert.equal((await report(lostId,true)).status,409);
-const pub=(await (await GET(new Request('https://example.test/api/reports'))).json()).reports.find(x=>x.id===lostId);assert.equal(pub.forwardStatus,'enviado');assert.equal(pub.entity,'POLICIA');assert.ok(!('forwardError' in pub)&&!('forwardAttempts' in pub));
-const other=pending.find(x=>x.id!==lostId);sqlite.prepare('UPDATE reports SET hidden=1 WHERE id=?').run(other.id);assert.ok(!(await (await list()).json()).reports.some(x=>x.id===other.id));
-sqlite.prepare("UPDATE reports SET forward_attempts=5,forward_status='fallido',hidden=0 WHERE id=?").run(other.id);assert.ok(!(await (await list()).json()).reports.some(x=>x.id===other.id));
-checks+=22;}
-console.log('PASS: '+checks+' checks for photos, lost/found posts, size/type validation, cleanup, visibility, owner cookie, proof of work, single-use challenges, proxy IP, anonymous authors, OpenAI Decisions classification and entity routing, forwarding API, optional summary/description/place, moderation and spam limits.');
+{
+  // Todos los proveedores están simulados. Solo se usa SQLite en memoria.
+  const {GET:oldGET,POST:oldPOST}=await import(pathToFileURL(path.join(runtime,'forwarding.mjs')));
+  assert.equal((await oldGET()).status,410);assert.equal((await oldPOST()).status,410);checks+=2;
+  const {deliverReport,forwardingAvailable}=await import(pathToFileURL(path.join(runtime,'deliver-report.mjs')));
+  const realFetch=globalThis.fetch, savedEnv={...env};
+  const eq=(actual,expected)=>{assert.equal(actual,expected);checks++};
+  const cfg={FORWARDING_ENABLED:'true',RESEND_API_KEY:'test-resend-not-real',EMAIL_FROM:'mfc333@bolivia-avisa.com',EMAIL_REPLY_TO:'owner@example.test',FORWARD_CONTACTS_JSON:JSON.stringify({ABC:'roads@example.test'}),OPENAI_API_KEY:'test-openai-not-real',AI_CLASSIFICATION_ENABLED:'true'};
+  let mails=[],screens=0,mode='ok';
+  const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
+  const values={action:'create',title:'Bache profundo en carretera nacional',body:'La calzada tiene un bache profundo que dificulta el paso en el kilómetro indicado.',location:'Ruta nacional 2, km 15, La Paz',category:'Transporte',photo:undefined,forwardConsent:'yes'};
+  const row=rid=>sqlite.prepare('SELECT * FROM reports WHERE id=?').get(rid);
+  const reset=()=>{mails=[];screens=0;mode='ok'};
+  try{
+    Object.assign(env,cfg);sqlite.exec('DELETE FROM write_limits');
+    globalThis.fetch=async(url,init)=>{
+      const body=JSON.parse(init.body);
+      if(String(url)==='https://api.openai.com/v1/decisions'){
+        if(body.questions[0].name==='forwardable'){
+          screens++;
+          if(mode==='screen-error')throw Error('provider private text must not be logged');
+          if(mode==='screen-refusal')return json({answers:[{type:'refusal',name:'forwardable'}]});
+          return json({answers:[{type:'predicate',name:'forwardable',probability:mode==='spam'?.1:.99}]});
+        }
+        return json({answers:[{type:'choice',name:'category',choice:'Transporte',confidence:.99},{type:'choice',name:'entity',choice:mode==='no-entity'?'NINGUNA':'ABC',confidence:.99}]});
+      }
+      if(String(url)==='https://api.resend.com/emails'){
+        mails.push({body,headers:new Headers(init.headers)});
+        if(mode==='timeout')throw new DOMException('Aborted','AbortError');
+        if(mode==='rejected')return json({error:'not allowed'},403);
+        return json({id:'mail-'+mails.length});
+      }
+      throw Error('Unexpected network request');
+    };
+    eq(forwardingAvailable(env),true);
+    eq(forwardingAvailable({...env,EMAIL_FROM:'x@unowned.example'}),false);
+    eq(forwardingAvailable({...env,EMAIL_FROM:'x\r\nBcc: other@bolivia-avisa.com'}),false);
+    eq(forwardingAvailable({...env,FORWARD_CONTACTS_JSON:'not json'}),false);
+    eq(forwardingAvailable({...env,FORWARD_CONTACTS_JSON:JSON.stringify({UNKNOWN:'x@example.test'})}),false);
+    let res=await send({...values,forwardConsent:undefined});eq(res.status,200);let rid=(await res.json()).id;
+    eq(row(rid).forward_status,'sin_solicitar');eq(mails.length,0);eq(screens,0);
+    eq(sqlite.prepare('SELECT COUNT(*) AS n FROM forward_deliveries').get().n,0);
+    res=await send(values);eq(res.status,200);rid=(await res.json()).id;
+    eq(row(rid).forward_status,'enviado');eq(mails.length,1);eq(screens,1);
+    eq(mails[0].body.to[0],'roads@example.test');eq(mails[0].body.from,'Bolivia Avisa <mfc333@bolivia-avisa.com>');
+    eq(mails[0].body.reply_to,'owner@example.test');eq(mails[0].headers.get('idempotency-key'),'bolivia-avisa/'+rid);
+    eq(mails[0].body.text.includes('Publicado por:'),false);eq(mails[0].body.attachments,undefined);
+    eq(mails[0].body.text.includes('https://bolivia-avisa.com/?aviso='+rid),true);
+    const delivery=sqlite.prepare('SELECT * FROM forward_deliveries WHERE report_id=?').get(rid);
+    eq(delivery.provider_id,'mail-1');eq(delivery.consented_at>0,true);
+    res=await send({...values,author:'Otro alias'});eq(res.status,200);rid=(await res.json()).id;
+    eq(row(rid).forward_status,'duplicado');eq(mails.length,1);
+    reset();mode='spam';res=await send({...values,title:'Promoción repetitiva'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'revision');eq(mails.length,0);
+    for(const which of ['screen-error','screen-refusal']){reset();mode=which;res=await send({...values,title:'Filtro sin resultado '+which});rid=(await res.json()).id;eq(row(rid).forward_status,'revision');eq(mails.length,0);}
+    reset();mode='no-entity';res=await send({...values,title:'Caso sin destinatario'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'sin_contacto');eq(mails.length,0);eq(screens,0);
+    reset();env.FORWARDING_ENABLED='false';res=await send({...values,title:'Configuración todavía apagada'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'sin_configurar');eq(mails.length,0);eq(screens,0);env.FORWARDING_ENABLED='true';
+    reset();mode='rejected';res=await send({...values,title:'Proveedor rechaza el mensaje'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'fallido');eq(row(rid).forward_error,'proveedor_403');eq(mails.length,1);
+    reset();mode='timeout';res=await send({...values,title:'Resultado incierto del proveedor'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'por_confirmar');eq(mails.length,1);
+    reset();
+    const originalRow={id:crypto.randomUUID(),title:'Reserva atómica de prueba',body:values.body,location:values.location,entity:'ABC',hidden:0,status:'Pendiente',forwardStatus:'sin_solicitar'};
+    sqlite.prepare('INSERT INTO reports(id,title,body,location,category,author,status,created,entity,forward_status) VALUES (?,?,?,?,?,?,?,?,?,?)').run(originalRow.id,originalRow.title,originalRow.body,originalRow.location,'Transporte','anónimo','Pendiente',Date.now(),'ABC','sin_solicitar');
+    await deliverReport(env.DB,originalRow,env,'https://bolivia-avisa.com');eq(mails.length,0);eq(screens,0);
+    sqlite.prepare("INSERT INTO forward_deliveries(report_id,consented_at,state) VALUES (?,?,'solicitado')").run(originalRow.id,Date.now());
+    await Promise.all([deliverReport(env.DB,originalRow,env,'https://bolivia-avisa.com'),deliverReport(env.DB,originalRow,env,'https://bolivia-avisa.com')]);eq(mails.length,1);eq(row(originalRow.id).forward_status,'enviado');
+    await deliverReport(env.DB,originalRow,env,'https://bolivia-avisa.com');eq(mails.length,1);
+    reset();const day=new Date().toISOString().slice(0,10);
+    sqlite.prepare("UPDATE write_limits SET count=90 WHERE user_id=?").run('email:'+day);
+    res=await send({...values,title:'Tope diario alcanzado'});rid=(await res.json()).id;
+    eq(row(rid).forward_status,'limite_envio');eq(mails.length,0);
+    const forged=await sign({...values,title:'Autorización no firmada',forwardConsent:undefined});
+    eq((await postRaw({...forged,forwardConsent:'yes'})).status,400);
+    eq((await GET(new Request('https://example.test/api/reports')).then(x=>x.json())).emailForwardingAvailable,true);
+  }finally{
+    globalThis.fetch=realFetch;
+    for(const k of Object.keys(env))if(!(k in savedEnv))delete env[k];
+    Object.assign(env,savedEnv);
+  }
+}
+
+console.log('PASS: '+checks+' checks for photos, lost/found posts, size/type validation, cleanup, visibility, owner cookie, proof of work, single-use challenges, proxy IP, anonymous authors, OpenAI Decisions classification and entity routing, automatic email delivery, author consent, spam screening, duplicate prevention, provider failures and retired SMTP API, optional summary/description/place, moderation and spam limits.');

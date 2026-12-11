@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Reenvía por correo los avisos pendientes a la entidad sugerida para cada aviso.
+ * LEGADO: el puente SMTP está retirado y devuelve HTTP 410.
+ * El envío nuevo se realiza desde el servidor con lib/deliver-report.ts.
+ * No activar este script para evitar envíos sin autorización ni filtro.
  *
  *   node envios/enviar.mjs                    simulación: muestra los correos, no envía nada
  *   node envios/enviar.mjs --prueba tu@correo  envía todos a tu correo, sin marcarlos como enviados

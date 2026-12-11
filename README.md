@@ -14,6 +14,10 @@ El servidor puede consultar OpenAI Decisions para proponer la categoría y la en
 
 Activar la clasificación no activa el envío de correos a entidades. Las claves reales se configuran como secretos del servidor y no se suben a GitHub.
 
+## Envío automático a entidades
+
+El envío desde una dirección del proyecto requiere Resend, dominio verificado, autorización del autor y filtro antispam. Los avisos históricos no se reenvían. La configuración de correo permanece desactivada hasta conectarla expresamente. Ver [configuración y límites](docs/envio-entidades.md).
+
 ---
 
 # vinext-starter

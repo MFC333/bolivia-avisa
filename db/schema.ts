@@ -8,3 +8,12 @@ export const flags = sqliteTable("flags",{id:text("id").primaryKey(),targetId:te
 export const writeLimits=sqliteTable("write_limits",{userId:text("user_id").primaryKey(),window:integer("window").notNull(),count:integer("count").notNull()});
 /** Challenges ya usados: cada uno vale para un solo envío (antispam). */
 export const usedChallenges=sqliteTable("used_challenges",{nonce:text("nonce").primaryKey(),expires:integer("expires").notNull()});
+
+/** Solo hay autorización para avisos nuevos cuyo autor solicita el envío. */
+export const forwardDeliveries=sqliteTable("forward_deliveries",{
+  reportId:text("report_id").primaryKey().references(()=>reports.id),
+  consentedAt:integer("consented_at").notNull(),
+  state:text("state").notNull().default("solicitado"),
+  dedupeKey:text("dedupe_key").unique(),
+  recipient:text("recipient"),providerId:text("provider_id"),errorCode:text("error_code"),
+});

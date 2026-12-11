@@ -8,6 +8,7 @@ const TITLE_MAX = 120;
 
 export default function CreateReportForm({
   kind,
+  emailForwardingAvailable,
   photo,
   onPhotoChange,
   onPhotoBusy,
@@ -17,6 +18,7 @@ export default function CreateReportForm({
 }: {
   /** Cambia los textos y preselecciona la categoría de los objetos. */
   kind: PublicationKind;
+  emailForwardingAvailable: boolean;
   photo: string;
   onPhotoChange: (photo: string) => void;
   onPhotoBusy: (busy: boolean) => void;
@@ -83,6 +85,10 @@ export default function CreateReportForm({
         </label>
         <label>Categoría (opcional)<select name="category" defaultValue={kind === "He perdido algo" ? "Objetos perdidos" : kind === "He encontrado algo" ? "Objetos encontrados" : ""}><option value="">Sin especificar</option><option>Otros</option><option>Transporte</option><option>Servicios</option><option>Calles y espacios</option><option>Objetos perdidos</option><option>Objetos encontrados</option></select></label>
         <ReportPhotoPicker value={photo} onChange={onPhotoChange} onBusy={onPhotoBusy} />
+        <label className="forward-consent"><input type="checkbox" name="forwardConsent" value="yes" disabled={!emailForwardingAvailable} />
+          <span>Autorizo el envío automático de este aviso a la entidad seleccionada por el sistema, después del filtro antispam. El correo incluirá el resumen, la descripción, el lugar y el enlace público al aviso. El envío puede ser inmediato y no puede retirarse de la bandeja del destinatario.</span>
+        </label>
+        {!emailForwardingAvailable && <p className="photo-help">El correo a entidades está pendiente de configuración. Puedes publicar tu aviso en la comunidad.</p>}
         <ConsentNote />
         <button disabled={disabled}>{busy ? "Publicando…" : "Publicar aviso"}</button>
       </form>

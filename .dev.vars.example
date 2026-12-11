@@ -6,3 +6,11 @@ AI_CLASSIFICATION_ENABLED=false
 
 # Clave propia de OpenAI, configurada únicamente en el servidor.
 OPENAI_API_KEY=
+
+# Correo: configurar solo después de verificar bolivia-avisa.com en Resend.
+FORWARDING_ENABLED=false
+RESEND_API_KEY=
+EMAIL_FROM=mfc333@bolivia-avisa.com
+EMAIL_REPLY_TO=marc_tan500@hotmail.com
+# Mapa privado de ID de entidad a un único correo comprobado. No añadir contactos sin revisar.
+FORWARD_CONTACTS_JSON={}

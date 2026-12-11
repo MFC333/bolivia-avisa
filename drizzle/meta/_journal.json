@@ -36,6 +36,13 @@
       "when": 1795638016536,
       "tag": "0004_forwarding",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797008332228,
+      "tag": "0005_authorized_forwarding",
+      "breakpoints": true
     }
   ]
 }

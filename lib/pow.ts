@@ -14,12 +14,15 @@
 /** 17 bits ≈ 131.000 intentos de media: ~0,4 s en un portátil, 1-2 s en un móvil. */
 export const POW_BITS = 17;
 
-type PowFields = { action?: unknown; id?: unknown; title?: unknown; body?: unknown; reason?: unknown };
+type PowFields = { action?: unknown; id?: unknown; title?: unknown; body?: unknown; reason?: unknown; forwardConsent?: unknown };
 
 /** Texto que se firma con el trabajo. Servidor y navegador deben construirlo igual. */
 export function powPayload(fields: PowFields) {
   const text = (v: unknown) => (typeof v === "string" ? v : "");
-  return [fields.action, fields.id, fields.title, fields.body, fields.reason].map(text).join("\n");
+  const parts=[fields.action,fields.id,fields.title,fields.body,fields.reason].map(text);
+  const consent=text(fields.forwardConsent);
+  if(consent)parts.push("forwardConsent:"+consent);
+  return parts.join("\n");
 }
 
 const encoder = new TextEncoder();

@@ -26,6 +26,7 @@ type ApiResponse = {
   reports: Report[];
   comments: Comment[];
   signedIn: boolean;
+  emailForwardingAvailable: boolean;
   moderator: boolean;
   challenge: string;
   flags: Flag[];
@@ -45,6 +46,7 @@ export default function Home() {
   // Cada challenge vale para un solo envío; se guarda con la hora en que llegó.
   const challenge = useRef({ token: "", receivedAt: 0 });
   const [signedIn, setSignedIn] = useState(false);
+  const [emailForwardingAvailable, setEmailForwardingAvailable] = useState(false);
   const [moderator, setModerator] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -74,6 +76,7 @@ export default function Home() {
         challenge.current = { token: x.challenge, receivedAt: Date.now() };
       }
       setSignedIn(x.signedIn);
+      setEmailForwardingAvailable(x.emailForwardingAvailable === true);
       setModerator(x.moderator);
       setFlags(x.flags);
       setReports(
@@ -213,6 +216,7 @@ export default function Home() {
             <CreateReportForm
               kind={publicationKind}
               photo={photo}
+              emailForwardingAvailable={emailForwardingAvailable}
               onPhotoChange={setPhoto}
               onPhotoBusy={setPhotoBusy}
               disabled={formDisabled}

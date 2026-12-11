@@ -33,12 +33,15 @@ export default function ReportDetail({
   const entity = entityById(report.entity);
   // A dónde va la queja: solo se muestra si hay entidad y el aviso es posterior al reenvío.
   const forwarding =
-    entity &&
+    entity ?
     (report.forwardStatus === "enviado"
-      ? `Enviado a ${entity.nombre}${report.forwardedAt ? " el " + formatDate(report.forwardedAt) : ""}.`
-      : report.forwardStatus === "pendiente" || report.forwardStatus === "fallido"
+      ? `Correo aceptado para envío a ${entity.nombre}${report.forwardedAt ? " el " + formatDate(report.forwardedAt) : ""}. Su recepción y lectura no están confirmadas.`
+      : ["revision","duplicado","por_confirmar","sin_contacto","sin_configurar","fallido","cancelado","limite_envio"].includes(report.forwardStatus || "")
+        ? `Entidad sugerida: ${entity.nombre}. ${({revision:"No enviado: no se pudo superar el filtro automático.",duplicado:"No enviado: ya se detectó un aviso igual hoy.",por_confirmar:"Resultado del envío pendiente de comprobar; no se repetirá automáticamente.",sin_contacto:"No enviado: falta un destinatario verificado.",sin_configurar:"No enviado: la cuenta de correo todavía no está preparada.",fallido:"El proveedor no aceptó el envío.",cancelado:"El envío fue cancelado.",limite_envio:"No enviado: se alcanzó el límite diario de correos."} as Record<string,string>)[report.forwardStatus || ""]}`
+      : report.forwardStatus === "pendiente"
         ? `Entidad sugerida: ${entity.nombre}. El envío aún no está confirmado.`
-        : null);
+        : `Entidad sugerida: ${entity.nombre}. No se ha solicitado un envío por correo.`)
+    : report.forwardStatus === "sin_contacto" ? "No enviado: no se pudo determinar una entidad con destinatario verificado." : report.forwardStatus === "sin_configurar" ? "No enviado: la cuenta de correo todavía no está preparada." : null;
   return (
     <>
       <span className={statusClass}>{report.status}</span>
